@@ -14,7 +14,7 @@ header b{font-size:17px}#status{font-size:13px;opacity:.9}
 nav{display:flex;background:#fff;border-bottom:1px solid #d5dbe4;position:sticky;top:0;z-index:2;overflow-x:auto}
 nav button{border:0;background:none;padding:12px 16px;font:inherit;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
 nav button.on{border-color:#c9a13b;font-weight:700;color:#14305c}
-main{max-width:1100px;margin:auto;padding:12px}
+main{max-width:1500px;margin:auto;padding:12px}
 section{display:none}section.on{display:block}
 .card{background:#fff;border:1px solid #d5dbe4;border-radius:8px;padding:12px;margin-bottom:12px}
 h3{margin:0 0 10px;font-size:15px}
@@ -27,6 +27,8 @@ input,select,textarea{width:100%;font:inherit;padding:7px;border:1px solid #bcc5
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px}
 .row>label{min-width:140px}
 .tw{overflow-x:auto}
+#entry input{min-width:80px;padding:6px}#entry td{padding:2px}#entry th{white-space:nowrap}
+#entry input.bad{border-color:#c62828;background:#fdecec}#entry input:disabled,#entry input[readonly]{background:#f1f4f8}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{border:1px solid #d5dbe4;padding:5px 7px;text-align:left}
 th{background:#f1f4f8}td.n,th.n{text-align:right}
@@ -50,30 +52,14 @@ svg{width:100%;height:auto;font-size:11px}
 <main>
 
 <section id="nhap" class="on">
-  <form class="card" id="form">
-    <h3 id="formTitle">Thêm sản phẩm lỗi</h3>
-    <div class="grid">
-      <label>Ngày<input type="date" name="date" required></label>
-      <label>Sản phẩm<input name="product" list="dlProduct" autocomplete="off" required></label>
-      <label>Khách hàng<input name="customer" list="dlCustomer" autocomplete="off" required></label>
-      <label>Mác thép<input name="steel" list="dlSteel" autocomplete="off"></label>
-      <label>Nội dung không phù hợp<input name="content" list="dlContent" autocomplete="off" required></label>
-      <label>Số lượng (cái)<input type="number" name="qty" min="1" required></label>
-      <label>Số giờ xử lý (nếu có)<input type="number" name="hours" min="0" step="0.5"></label>
-      <label>Đơn trọng (kg)<input type="number" name="unit" min="0" step="any"></label>
-      <label>Khối lượng (kg)<input name="mass" readonly tabindex="-1" style="background:#f1f4f8"></label>
-      <label>Công đoạn kiểm tra<input name="stage" list="dlStage" autocomplete="off"></label>
-      <label>Phương án xử lý<input name="action" list="dlAction" autocomplete="off" required></label>
-    </div>
-    <div class="grid" id="remakeBox" style="margin-top:8px;display:none">
-      <label>SL đúc (cho phiếu bù)<input type="number" name="cast" min="0"></label>
-      <label>SL đạt (cho phiếu bù)<input type="number" name="pass" min="0"></label>
-      <label>SL mẫu làm bù<input type="number" name="remake" min="0"></label>
-      <label>Ghi chú phiếu bù<input name="note"></label>
-    </div>
+  <form class="card" id="form" novalidate>
+    <h3 id="formTitle">Nhập sản phẩm không phù hợp</h3>
+    <div class="row" style="margin:0 0 8px"><label>Ngày<input type="date" name="date" id="fDate"></label></div>
+    <div class="tw"><table id="entry"><thead></thead><tbody></tbody></table></div>
     <div class="row">
-      <button class="btn">Lưu</button>
-      <button type="button" class="btn alt" id="cancel">Xóa ô nhập</button>
+      <button type="button" class="btn alt" id="addRow">+ Thêm dòng</button>
+      <button class="btn" id="saveAll">Lưu tất cả</button>
+      <button type="button" class="btn alt" id="cancel">Xóa bảng nhập</button>
     </div>
   </form>
   <datalist id="dlProduct"></datalist><datalist id="dlCustomer"></datalist><datalist id="dlSteel"></datalist><datalist id="dlContent"></datalist><datalist id="dlStage"></datalist><datalist id="dlAction"></datalist>
@@ -158,7 +144,7 @@ const store = {
 };
 
 let rows = store.get('rows', []);   // gồm cả dòng đã xóa (deleted) để đồng bộ
-let editId = null, syncing = false, again = false;
+let syncing = false, again = false;
 // Chuyển dữ liệu nhập theo mẫu cũ sang trường mới
 rows = rows.map(r => r.qty !== undefined ? r : {...r, qty:num(r.defect), content:r.cause || '', steel:'', unit:0, hours:0, stage:'', dirty:true});
 const isScrap = r => /^h(ủy|uỷ)/i.test(String(r.action).normalize('NFC').trim());
@@ -209,16 +195,40 @@ async function sync() {
   }
   if (again) { again = false; sync(); }
 }
-function save(r) {
-  r.updatedAt = Date.now(); r.dirty = true;
-  const i = rows.findIndex(x => x.id === r.id);
-  i < 0 ? rows.push(r) : rows[i] = r;
+function save(...list) {
+  list.forEach(r => {
+    r.updatedAt = Date.now(); r.dirty = true;
+    const i = rows.findIndex(x => x.id === r.id);
+    i < 0 ? rows.push(r) : rows[i] = r;
+  });
   store.set('rows', rows); renderAll(); sync();
 }
-
 /* ---------- Nhập liệu ---------- */
-const form = $('#form');
-const F = n => form.elements[n];
+const form = $('#form'), tbody = $('#entry tbody'), fDate = $('#fDate');
+// tên trường, tiêu đề, độ rộng, kiểu, danh sách gợi ý
+const COLS = [
+  ['product','Sản phẩm *',180,'text','dlProduct'], ['customer','Khách hàng *',140,'text','dlCustomer'], ['steel','Mác thép',90,'text','dlSteel'],
+  ['content','Nội dung không phù hợp *',220,'text','dlContent'], ['qty','Số lượng *',80,'number'], ['hours','Số giờ',70,'number'],
+  ['unit','Đơn trọng',80,'number'], ['mass','Khối lượng',80,'text'], ['stage','Công đoạn',100,'text','dlStage'], ['action','Phương án xử lý *',150,'text','dlAction'],
+  ['cast','SL đúc',70,'number'], ['pass','SL đạt',70,'number'], ['remake','SL mẫu bù',80,'number'], ['note','Ghi chú',120,'text']
+];
+const NEED = ['product','customer','content','qty','action'];
+$('#entry thead').innerHTML = `<tr><th>STT</th>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr>`;
+const cell = (tr, n) => tr.querySelector(`[data-f="${n}"]`);
+function addRow(r) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="n"></td>${COLS.map(([n,title,w,type,list]) =>
+    `<td><input data-f="${n}" type="${type}" style="width:${w}px" aria-label="${title}" autocomplete="off"${list?` list="${list}"`:''}${type==='number'?' min="0" step="any"':''}${n==='mass'?' readonly tabindex="-1"':''}></td>`).join('')}
+    <td><button type="button" class="btn alt sm" data-remove tabindex="-1">✕</button></td>`;
+  if (r) {
+    tr.dataset.id = r.id;
+    COLS.forEach(([n]) => cell(tr,n).value = r[n] || '');
+    if (isScrap(r) && num(r.remake) !== num(r.qty)) cell(tr,'remake').dataset.manual = '1';
+  }
+  tbody.append(tr); calc(tr); number();
+  return tr;
+}
+const number = () => [...tbody.rows].forEach((tr,i) => tr.cells[0].textContent = i+1);
 // Gợi ý ban đầu lấy từ báo cáo mẫu; dữ liệu nhập sau sẽ được ưu tiên
 const SEED = [
   ['Ishizue 190-550','WinWin','SCW480',68], ['Alktop 1335M','WinWin','SCW410',12], ['Alktop 1135M','WinWin','SCW410',12],
@@ -233,42 +243,73 @@ function defaults(name) {
     ['customer','steel','unit'].forEach(k => { if (!out[k] && r[k]) out[k] = r[k]; }));
   return out;
 }
-function calc() {
-  F('mass').value = massOf({qty:F('qty').value, unit:F('unit').value}) || '';
-  $('#remakeBox').style.display = isScrap({action:F('action').value}) ? '' : 'none';
+function calc(tr) {
+  cell(tr,'mass').value = massOf({qty:cell(tr,'qty').value, unit:cell(tr,'unit').value}) || '';
+  const scrap = isScrap({action:cell(tr,'action').value});
+  ['cast','pass','remake','note'].forEach(n => cell(tr,n).disabled = !scrap);
 }
 function autoFill(e) {
-  const n = e.target.name;
+  const n = e.target.dataset.f, tr = e.target.closest('#entry tbody tr');
+  if (!n || !tr) return;
+  e.target.classList.remove('bad');
   if (n === 'product') {
     const d = defaults(e.target.value);
     ['customer','steel','unit'].forEach(k => {
-      const el = F(k);   // không ghi đè ô người dùng tự gõ
-      if (!el.value || el.dataset.auto) { el.value = d[k] ?? ''; el.dataset.auto = d[k] ? '1' : ''; }
+      const el = cell(tr,k);   // không ghi đè ô người dùng tự gõ
+      if (!el.value || el.dataset.auto) { el.value = d[k] ?? ''; el.dataset.auto = d[k] ? '1' : ''; if (d[k]) el.classList.remove('bad'); }
     });
-  } else if (e.target.dataset) e.target.dataset.auto = '';
-  if (n === 'remake') F('remake').dataset.manual = '1';
-  if ((n === 'qty' || n === 'action') && !F('remake').dataset.manual) F('remake').value = F('qty').value;
-  calc();
-  if (n === 'date') renderDay();
+  } else e.target.dataset.auto = '';
+  if (n === 'remake') e.target.dataset.manual = '1';
+  calc(tr);
+  if ((n === 'qty' || n === 'action') && !cell(tr,'remake').dataset.manual) cell(tr,'remake').value = cell(tr,'qty').value;
 }
 function resetForm(keepDate) {
-  const d = keepDate ? F('date').value : today();
-  form.reset(); F('date').value = d; editId = null; $('#formTitle').textContent = 'Thêm sản phẩm không phù hợp';
-  [...form.elements].forEach(el => { delete el.dataset.auto; delete el.dataset.manual; });
-  calc();
+  if (!keepDate) fDate.value = today();
+  tbody.innerHTML = ''; for (let i = 0; i < 3; i++) addRow();
+  $('#formTitle').textContent = 'Nhập sản phẩm không phù hợp';
 }
 form.addEventListener('input', autoFill);
+fDate.onchange = renderDay;
+$('#addRow').onclick = () => cell(addRow(),'product').focus();
+tbody.onclick = e => {
+  if (!e.target.hasAttribute('data-remove')) return;
+  e.target.closest('tr').remove();
+  if (!tbody.rows.length) addRow();
+  number();
+};
+// Enter: xuống ô cùng cột ở dòng dưới, hết dòng thì thêm dòng mới
+tbody.onkeydown = e => {
+  const n = e.target.dataset.f;
+  if (e.key !== 'Enter' || !n) return;
+  e.preventDefault();
+  const tr = e.target.closest('tr');
+  cell(tr.nextElementSibling || addRow(), n).focus();
+};
 form.addEventListener('submit', e => {
   e.preventDefault();
-  const r = Object.fromEntries(new FormData(form));
-  ['qty','hours','unit','cast','pass','remake'].forEach(k => r[k] = num(r[k]));
-  ['product','customer','steel','content','stage','action','note'].forEach(k => r[k] = r[k].trim().normalize('NFC'));
-  r.mass = massOf(r);
-  if (!isScrap(r)) r.cast = r.pass = r.remake = 0;
-  r.id = editId || Date.now().toString(36) + Math.random().toString(36).slice(2,8);
-  save(r);
-  toast(r.remake ? `Đã lưu và đưa vào phiếu bù mẫu ngày ${vn(r.date)}` : 'Đã lưu');
-  resetForm(true); F('product').focus();
+  if (!fDate.value) return toast('Chưa chọn ngày');
+  const filled = [...tbody.rows].filter(tr => tr.dataset.id || COLS.some(([n]) => n !== 'mass' && cell(tr,n).value.trim()));
+  if (!filled.length) return toast('Chưa nhập dòng nào');
+  let bad = 0;
+  filled.forEach(tr => NEED.forEach(n => {
+    const el = cell(tr,n), miss = !el.value.trim() || (n === 'qty' && num(el.value) <= 0);
+    el.classList.toggle('bad', miss); if (miss) bad++;
+  }));
+  if (bad) return toast('Còn thiếu dữ liệu ở các ô tô đỏ, chưa lưu dòng nào');
+  const now = Date.now();
+  const list = filled.map((tr,i) => {
+    const r = {date: fDate.value};
+    COLS.forEach(([n]) => r[n] = cell(tr,n).value.trim().normalize('NFC'));
+    ['qty','hours','unit','cast','pass','remake'].forEach(k => r[k] = num(r[k]));
+    r.mass = massOf(r);
+    if (!isScrap(r)) { r.cast = r.pass = r.remake = 0; r.note = ''; }
+    // mã bắt đầu bằng thời gian + thứ tự dòng để giữ đúng thứ tự đã nhập
+    r.id = tr.dataset.id || now.toString(36) + String(i).padStart(3,'0') + Math.random().toString(36).slice(2,6);
+    return r;
+  });
+  save(...list);
+  toast(`Đã lưu ${list.length} dòng ngày ${vn(fDate.value)}`);
+  resetForm(true);
 });
 $('#cancel').onclick = () => resetForm(true);
 
@@ -282,7 +323,7 @@ function table(list, actions) {
       `<td style="white-space:nowrap"><button class="btn alt sm" data-edit="${esc(r.id)}">Sửa</button> <button class="btn alt sm" data-del="${esc(r.id)}">Xóa</button></td>`:''}</tr>`).join('')}</table>`;
 }
 function renderDay() {
-  const d = F('date').value;
+  const d = fDate.value;
   $('#dayLabel').textContent = d ? vn(d) : '';
   $('#dayTable').innerHTML = table(byDate(d), true);
 }
@@ -291,11 +332,8 @@ $('#dayTable').onclick = e => {
   const r = rows.find(x => x.id === (edit || del));
   if (!r) return;
   if (del) { if (confirm(`Xóa "${r.product}"?`)) save({...r, deleted:true}); return; }
-  editId = r.id;
-  [...form.elements].forEach(el => { if (el.name) el.value = r[el.name] || ''; delete el.dataset.auto; delete el.dataset.manual; });
-  if (isScrap(r)) F('remake').dataset.manual = '1';
-  calc();
-  $('#formTitle').textContent = 'Đang sửa: ' + r.product;
+  fDate.value = r.date; tbody.innerHTML = ''; addRow(r); renderDay();
+  $('#formTitle').textContent = 'Đang sửa: ' + r.product + ' (bấm Lưu tất cả để cập nhật)';
   scrollTo({top:0, behavior:'smooth'});
 };
 
@@ -548,7 +586,7 @@ $('#imp').onchange = async e => {
 };
 
 $('#sId').value = store.get('id',''); $('#sKey').value = store.get('key',''); $('#rBy').value = store.get('by','');
-F('date').value = $('#rDate').value = $('#pDate').value = today();
+fDate.value = $('#rDate').value = $('#pDate').value = today();
 $('#fFrom').value = today().slice(0,8)+'01'; $('#fTo').value = today();
 logo.onload = () => { renderReport(); renderSlip(); };
 resetForm(); renderAll(); status(); sync();
