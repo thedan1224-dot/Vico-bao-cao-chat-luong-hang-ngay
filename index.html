@@ -209,8 +209,7 @@ const form = $('#form'), tbody = $('#entry tbody'), fDate = $('#fDate');
 const COLS = [
   ['product','Sản phẩm *',180,'text','dlProduct'], ['customer','Khách hàng *',140,'text','dlCustomer'], ['steel','Mác thép',90,'text','dlSteel'],
   ['content','Nội dung không phù hợp *',220,'text','dlContent'], ['qty','Số lượng *',80,'number'], ['hours','Số giờ',70,'number'],
-  ['unit','Đơn trọng',80,'number'], ['mass','Khối lượng',80,'text'], ['stage','Công đoạn',100,'text','dlStage'], ['action','Phương án xử lý *',150,'text','dlAction'],
-  ['cast','SL đúc',70,'number'], ['pass','SL đạt',70,'number'], ['remake','SL mẫu bù',80,'number'], ['note','Ghi chú',120,'text']
+  ['unit','Đơn trọng',80,'number'], ['mass','Khối lượng',80,'text'], ['stage','Công đoạn',100,'text','dlStage'], ['action','Phương án xử lý *',150,'text','dlAction']
 ];
 const NEED = ['product','customer','content','qty','action'];
 $('#entry thead').innerHTML = `<tr><th>STT</th>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr>`;
@@ -223,7 +222,6 @@ function addRow(r) {
   if (r) {
     tr.dataset.id = r.id;
     COLS.forEach(([n]) => cell(tr,n).value = r[n] || '');
-    if (isScrap(r) && num(r.remake) !== num(r.qty)) cell(tr,'remake').dataset.manual = '1';
   }
   tbody.append(tr); calc(tr); number();
   return tr;
@@ -245,8 +243,6 @@ function defaults(name) {
 }
 function calc(tr) {
   cell(tr,'mass').value = massOf({qty:cell(tr,'qty').value, unit:cell(tr,'unit').value}) || '';
-  const scrap = isScrap({action:cell(tr,'action').value});
-  ['cast','pass','remake','note'].forEach(n => cell(tr,n).disabled = !scrap);
 }
 function autoFill(e) {
   const n = e.target.dataset.f, tr = e.target.closest('#entry tbody tr');
@@ -259,9 +255,7 @@ function autoFill(e) {
       if (!el.value || el.dataset.auto) { el.value = d[k] ?? ''; el.dataset.auto = d[k] ? '1' : ''; if (d[k]) el.classList.remove('bad'); }
     });
   } else e.target.dataset.auto = '';
-  if (n === 'remake') e.target.dataset.manual = '1';
   calc(tr);
-  if ((n === 'qty' || n === 'action') && !cell(tr,'remake').dataset.manual) cell(tr,'remake').value = cell(tr,'qty').value;
 }
 function resetForm(keepDate) {
   if (!keepDate) fDate.value = today();
@@ -300,9 +294,10 @@ form.addEventListener('submit', e => {
   const list = filled.map((tr,i) => {
     const r = {date: fDate.value};
     COLS.forEach(([n]) => r[n] = cell(tr,n).value.trim().normalize('NFC'));
-    ['qty','hours','unit','cast','pass','remake'].forEach(k => r[k] = num(r[k]));
+    ['qty','hours','unit'].forEach(k => r[k] = num(r[k]));
     r.mass = massOf(r);
-    if (!isScrap(r)) { r.cast = r.pass = r.remake = 0; r.note = ''; }
+    // phiếu bù mẫu: SL làm bù = số lượng hủy; SL đúc, SL đạt để trống ghi tay
+    r.cast = r.pass = 0; r.note = ''; r.remake = isScrap(r) ? r.qty : 0;
     // mã bắt đầu bằng thời gian + thứ tự dòng để giữ đúng thứ tự đã nhập
     r.id = tr.dataset.id || now.toString(36) + String(i).padStart(3,'0') + Math.random().toString(36).slice(2,6);
     return r;
