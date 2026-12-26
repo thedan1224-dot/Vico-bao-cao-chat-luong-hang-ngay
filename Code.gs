@@ -3,13 +3,17 @@
  * 1) Đổi MA_BI_MAT  2) Chạy hàm caiDat() một lần  3) Triển khai dạng Ứng dụng web
  */
 const MA_BI_MAT = 'doi-mat-khau-nay';
-const COT = ['id','date','product','customer','cast','pass','defect','action','remake','cause','note','updatedAt','deleted'];
-const TIEU_DE = ['ID','Ngày','Tên sản phẩm','Khách hàng','SL đúc','SL đạt','SL lỗi','Xử lý','SL mẫu làm bù','Nguyên nhân','Ghi chú','Cập nhật','Đã xóa'];
-const COT_SO = ['cast','pass','defect','remake','updatedAt'];
+// Dùng Sheet có sẵn (ví dụ file mẫu): dán ID vào đây. Để trống thì tự tạo mới.
+const ID_SHEET_CO_SAN = '';
+const COT = ['id','date','product','customer','steel','content','qty','hours','unit','mass','stage','action','cast','pass','remake','note','updatedAt','deleted'];
+const TIEU_DE = ['ID','Ngày','Sản phẩm','Khách hàng','Mác thép','Nội dung không phù hợp','Số lượng','Giờ xử lý','Đơn trọng','Khối lượng','Công đoạn kiểm tra','Phương án xử lý','SL đúc','SL đạt','SL mẫu làm bù','Ghi chú','Cập nhật','Đã xóa'];
+const COT_SO = ['qty','hours','unit','mass','cast','pass','remake','updatedAt'];
 
 function caiDat() {
   const prop = PropertiesService.getScriptProperties();
-  if (!prop.getProperty('SHEET_ID')) {
+  if (ID_SHEET_CO_SAN) {
+    prop.setProperty('SHEET_ID', ID_SHEET_CO_SAN);
+  } else if (!prop.getProperty('SHEET_ID')) {
     const ss = SpreadsheetApp.create('VICO - Dữ liệu sản phẩm lỗi');
     prop.setProperty('SHEET_ID', ss.getId());
   }
@@ -26,7 +30,7 @@ function doPost(e) {
     const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
     if (!id) throw new Error('Chưa chạy hàm caiDat()');
     const ss = SpreadsheetApp.openById(id);
-    const sheet = ss.getSheetByName('DuLieu') || ss.insertSheet('DuLieu');
+    const sheet = ss.getSheetByName('BaoCao') || ss.insertSheet('BaoCao');
 
     const map = new Map(docDuLieu(sheet).map(r => [r.id, r]));
     let thayDoi = false;
@@ -64,17 +68,17 @@ function ghi(sheet, tieuDe, values, keys) {
   if (!values.length) return;
   const range = sheet.getRange(2, 1, values.length, tieuDe.length);
   // Cột chữ để định dạng văn bản: giữ nguyên ngày và không chạy công thức
-  range.setNumberFormats(values.map(() => keys.map(k => COT_SO.includes(k) ? '0' : '@')));
+  range.setNumberFormats(values.map(() => keys.map(k => COT_SO.includes(k) ? 'General' : '@')));
   range.setValues(values);
 }
 
 /** Tab PhieuBuMau tự cập nhật từ các dòng "Hủy đúc lại" */
 function ghiPhieu(ss, rows) {
   const sheet = ss.getSheetByName('PhieuBuMau') || ss.insertSheet('PhieuBuMau');
-  const keys = ['date','product','customer','cast','pass','remake','cause','note'];
-  const values = rows.filter(r => !r.deleted && r.action === 'Hủy đúc lại' && Number(r.remake) > 0)
+  const keys = ['date','product','customer','cast','pass','remake','content','note'];
+  const values = rows.filter(r => !r.deleted && /^h(ủy|uỷ)/i.test(String(r.action).trim()) && Number(r.remake) > 0)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    .map(r => keys.map(k => r[k] ?? ''));
+    .map(r => keys.map(k => COT_SO.includes(k) && !r[k] ? '' : r[k] ?? ''));
   ghi(sheet, ['Ngày','Tên sản phẩm','Khách hàng','SL đúc','SL đạt','SL mẫu làm bù','Nguyên nhân','Ghi chú'], values, keys);
 }
 
