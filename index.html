@@ -47,6 +47,7 @@ svg{width:100%;height:auto;font-size:11px}
   <button data-tab="baocao">Báo cáo ngày</button>
   <button data-tab="phieu">Phiếu bù mẫu</button>
   <button data-tab="bieudo">Biểu đồ</button>
+  <button data-tab="tim">Tìm dữ liệu</button>
   <button data-tab="caidat">Cài đặt</button>
 </nav>
 <main>
@@ -94,7 +95,7 @@ svg{width:100%;height:auto;font-size:11px}
       <label>Biểu đồ tính theo<select id="fMetric"><option value="qty">Số lượng (cái)</option><option value="mass">Khối lượng (kg)</option></select></label>
     </div>
     <div class="row">
-      <button class="btn alt sm" data-range="today">Hôm nay</button>
+      <button class="btn alt sm" data-range="day">Hôm qua</button>
       <button class="btn alt sm" data-range="month">Tháng này</button>
       <button class="btn alt sm" data-range="year">Năm nay</button>
       <button class="btn alt sm" data-range="all">Tất cả</button>
@@ -106,6 +107,18 @@ svg{width:100%;height:auto;font-size:11px}
   <div class="card"><h3>10 sản phẩm lỗi nhiều nhất</h3><div id="cProduct"></div></div>
   <div class="card"><h3>10 khách hàng có nhiều hàng lỗi nhất</h3><div id="cCustomer"></div></div>
   <div class="card"><h3>Chi tiết</h3><div class="tw" id="fTable"></div></div>
+</section>
+
+<section id="tim">
+  <div class="card">
+    <div class="row" style="margin:0">
+      <label style="flex:1;min-width:240px">Từ khóa (sản phẩm, khách hàng, mác thép, nội dung...)<input type="search" id="qText" placeholder="Ví dụ: alktop ro"></label>
+      <label>Từ ngày<input type="date" id="qFrom"></label>
+      <label>Đến ngày<input type="date" id="qTo"></label>
+    </div>
+    <p id="qCount"></p>
+    <div class="tw" id="qTable"></div>
+  </div>
 </section>
 
 <section id="caidat">
@@ -135,6 +148,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); };
+const yesterday = () => { const d = new Date(today()); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0,10); };
 const vn = d => d.split('-').reverse().join('/');
 const num = v => Number(v) || 0;
 const sum = (a,k) => a.reduce((t,r) => t + num(r[k]), 0);
@@ -258,7 +272,7 @@ function autoFill(e) {
   calc(tr);
 }
 function resetForm(keepDate) {
-  if (!keepDate) fDate.value = today();
+  if (!keepDate) fDate.value = yesterday();
   tbody.innerHTML = ''; for (let i = 0; i < 3; i++) addRow();
   $('#formTitle').textContent = 'Nhập sản phẩm không phù hợp';
 }
@@ -322,11 +336,12 @@ function renderDay() {
   $('#dayLabel').textContent = d ? vn(d) : '';
   $('#dayTable').innerHTML = table(byDate(d), true);
 }
-$('#dayTable').onclick = e => {
+$('#dayTable').onclick = $('#qTable').onclick = e => {
   const {edit, del} = e.target.dataset;
   const r = rows.find(x => x.id === (edit || del));
   if (!r) return;
   if (del) { if (confirm(`Xóa "${r.product}"?`)) save({...r, deleted:true}); return; }
+  $('nav [data-tab=nhap]').click();
   fDate.value = r.date; tbody.innerHTML = ''; addRow(r); renderDay();
   $('#formTitle').textContent = 'Đang sửa: ' + r.product + ' (bấm Lưu tất cả để cập nhật)';
   scrollTo({top:0, behavior:'smooth'});
@@ -532,8 +547,8 @@ function options(sel, values, all) {
 const uniq = k => [...new Set([...live(), ...SEED].map(r => r[k]).filter(Boolean))].sort((a,b) => a.localeCompare(b,'vi'));
 
 $$('[data-range]').forEach(b => b.onclick = () => {
-  const t = today(), k = b.dataset.range;
-  $('#fFrom').value = {today:t, month:t.slice(0,8)+'01', year:t.slice(0,4)+'-01-01', all:''}[k];
+  const t = yesterday(), k = b.dataset.range;
+  $('#fFrom').value = {day:t, month:t.slice(0,8)+'01', year:t.slice(0,4)+'-01-01', all:''}[k];
   $('#fTo').value = k === 'all' ? '' : t;
   $('#fGroup').value = k === 'year' ? '7' : k === 'all' ? '4' : '10';
   renderCharts();
@@ -546,6 +561,20 @@ $('#csv').onclick = () => {
   download(URL.createObjectURL(new Blob([csv], {type:'text/csv'})), 'san-pham-loi.csv');
 };
 
+/* ---------- Tìm dữ liệu ---------- */
+// bỏ dấu để gõ "ro mieng" vẫn tìm được "Rỗ miệng"
+const plain = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
+function renderSearch() {
+  const words = plain($('#qText').value).split(/\s+/).filter(Boolean), from = $('#qFrom').value, to = $('#qTo').value;
+  const found = live().filter(r => {
+    const text = plain([r.product, r.customer, r.steel, r.content, r.stage, r.action, vn(r.date)].join(' '));
+    return (!from || r.date >= from) && (!to || r.date <= to) && words.every(w => text.includes(w));
+  }).sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  $('#qCount').textContent = `Tìm thấy ${found.length} dòng` + (found.length > 300 ? ', đang hiện 300 dòng mới nhất' : '');
+  $('#qTable').innerHTML = table(found.slice(0,300), true);
+}
+['qText','qFrom','qTo'].forEach(id => $('#'+id).oninput = renderSearch);
+
 /* ---------- Chung ---------- */
 function renderAll() {
   const extra = {stage:['PXHT','PXNL','PX Khuôn'], action:['Hủy đúc lại','Xử lý hàn mài','Xử lý đục mài']};
@@ -553,7 +582,7 @@ function renderAll() {
     [...new Set([...(extra[k] || []), ...uniq(k)])].map(v => `<option value="${esc(v)}">`).join(''));
   options($('#fProduct'), uniq('product'), 'Tất cả sản phẩm');
   options($('#fCustomer'), uniq('customer'), 'Tất cả khách hàng');
-  renderDay(); renderReport(); renderSlip(); renderCharts();
+  renderDay(); renderReport(); renderSlip(); renderCharts(); renderSearch();
 }
 $$('nav button').forEach(b => b.onclick = () => {
   $$('nav button').forEach(x => x.classList.toggle('on', x === b));
@@ -581,8 +610,8 @@ $('#imp').onchange = async e => {
 };
 
 $('#sId').value = store.get('id',''); $('#sKey').value = store.get('key',''); $('#rBy').value = store.get('by','');
-fDate.value = $('#rDate').value = $('#pDate').value = today();
-$('#fFrom').value = today().slice(0,8)+'01'; $('#fTo').value = today();
+fDate.value = $('#rDate').value = $('#pDate').value = yesterday();
+$('#fFrom').value = yesterday().slice(0,8)+'01'; $('#fTo').value = yesterday();
 logo.onload = () => { renderReport(); renderSlip(); };
 resetForm(); renderAll(); status(); sync();
 addEventListener('online', sync);
